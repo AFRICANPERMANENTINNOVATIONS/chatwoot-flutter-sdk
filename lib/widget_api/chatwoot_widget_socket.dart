@@ -30,9 +30,12 @@ class ChatwootMessageEvent extends ChatwootWidgetEvent {
 
 /// `conversation.status_changed`, or `conversation.created` with its status.
 class ChatwootConversationStatusEvent extends ChatwootWidgetEvent {
-  const ChatwootConversationStatusEvent({required this.conversationId, required this.status});
+  const ChatwootConversationStatusEvent({required this.conversationId, required this.status, this.inboxId});
   final int? conversationId;
   final String status;
+
+  /// The conversation's inbox: the contact's other inboxes' events arrive too.
+  final int? inboxId;
 }
 
 /// `conversation.typing_on` / `conversation.typing_off` from an agent.
@@ -60,6 +63,7 @@ class ChatwootWidgetSocket {
     WebSocketChannel Function(Uri uri)? connect,
     this.presenceInterval = const Duration(seconds: 60),
     this.maxBackoff = const Duration(seconds: 30),
+    this.staleAfter = const Duration(seconds: 20),
   })  : _pubsubToken = pubsubToken,
         _uri = cableUri(baseUrl),
         _connect = connect ?? WebSocketChannel.connect;
@@ -79,6 +83,10 @@ class ChatwootWidgetSocket {
   final WebSocketChannel Function(Uri uri) _connect;
   final Duration presenceInterval;
   final Duration maxBackoff;
+
+  /// ActionCable pings every 3 seconds. Silence this long means a dead
+  /// connection the OS has not noticed (a network change): drop and reconnect.
+  final Duration staleAfter;
   String _pubsubToken;
 
   final _events = StreamController<ChatwootWidgetEvent>.broadcast();
@@ -86,6 +94,7 @@ class ChatwootWidgetSocket {
   StreamSubscription<dynamic>? _subscription;
   Timer? _presence;
   Timer? _retry;
+  Timer? _stale;
   int _attempt = 0;
   bool _everConnected = false;
   bool _closed = false;
@@ -102,6 +111,7 @@ class ChatwootWidgetSocket {
       final channel = _connect(_uri);
       _channel = channel;
       _subscription = channel.stream.listen(_onFrame, onError: (_) => _onDrop(), onDone: _onDrop);
+      _watchStale();
     } catch (_) {
       _onDrop();
     }
@@ -138,7 +148,13 @@ class ChatwootWidgetSocket {
     }
   }
 
+  void _watchStale() {
+    _stale?.cancel();
+    _stale = Timer(staleAfter, _onDrop);
+  }
+
   void _onFrame(dynamic raw) {
+    _watchStale();
     Map<String, dynamic> frame;
     try {
       final decoded = jsonDecode(raw is String ? raw : utf8.decode(raw as List<int>));
@@ -185,7 +201,14 @@ class ChatwootWidgetSocket {
         final status = json['status']?.toString();
         if (status == null) return;
         final id = json['id'];
-        _emit(ChatwootConversationStatusEvent(conversationId: id is num ? id.toInt() : null, status: status));
+        final inbox = json['inbox_id'];
+        _emit(
+          ChatwootConversationStatusEvent(
+            conversationId: id is num ? id.toInt() : null,
+            status: status,
+            inboxId: inbox is num ? inbox.toInt() : null,
+          ),
+        );
       case 'conversation.typing_on':
       case 'conversation.typing_off':
         if (json['is_private'] == true) return;
@@ -225,6 +248,8 @@ class ChatwootWidgetSocket {
   }
 
   void _teardown() {
+    _stale?.cancel();
+    _stale = null;
     _presence?.cancel();
     _presence = null;
     _retry?.cancel();

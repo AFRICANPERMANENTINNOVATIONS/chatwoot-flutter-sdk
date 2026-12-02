@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 /// Who wrote a message, from the widget API's integer `message_type`.
@@ -83,6 +84,7 @@ class ChatwootWidgetMessage {
     required this.messageType,
     required this.createdAt,
     this.conversationId,
+    this.inboxId,
     this.echoId,
     this.senderName,
     this.senderAvatarUrl,
@@ -97,6 +99,10 @@ class ChatwootWidgetMessage {
 
   /// The conversation's display id, as agents see it.
   final int? conversationId;
+
+  /// The inbox the message belongs to. The websocket also carries the
+  /// contact's messages from its other inboxes, so a chat checks this.
+  final int? inboxId;
 
   /// The id the sender chose for a message it sent, echoed back by the
   /// websocket so the sender can match it to the message it is showing.
@@ -121,6 +127,7 @@ class ChatwootWidgetMessage {
       messageType: ChatwootWidgetMessageType.fromJson(json['message_type']),
       createdAt: _time(json['created_at']),
       conversationId: _int(json['conversation_id']),
+      inboxId: _int(json['inbox_id']),
       echoId: _nonEmpty(json['echo_id']),
       senderName: sender is Map ? _nonEmpty(sender['available_name'] ?? sender['name']) : null,
       senderAvatarUrl: sender is Map ? _nonEmpty(sender['avatar_url'] ?? sender['thumbnail']) : null,
@@ -160,6 +167,7 @@ class ChatwootWidgetSession {
     required this.authToken,
     required this.pubsubToken,
     this.contactId,
+    this.inboxId,
     this.enabledFeatures = const {},
     this.allowMessagesAfterResolved = true,
   });
@@ -171,6 +179,9 @@ class ChatwootWidgetSession {
   /// Subscribes the websocket to this contact's events.
   final String pubsubToken;
   final int? contactId;
+
+  /// The session's inbox, read from [authToken]'s payload.
+  final int? inboxId;
 
   /// The inbox's widget features, such as `end_conversation` and `attachments`.
   final Set<String> enabledFeatures;
@@ -185,8 +196,10 @@ class ChatwootWidgetSession {
     final channel = json['website_channel_config'];
     final contact = json['contact'];
     final features = channel is Map ? channel['enabled_features'] : null;
+    final authToken = (channel is Map ? channel['auth_token'] : null)?.toString() ?? '';
     return ChatwootWidgetSession(
-      authToken: (channel is Map ? channel['auth_token'] : null)?.toString() ?? '',
+      authToken: authToken,
+      inboxId: inboxIdOf(authToken),
       pubsubToken: (contact is Map ? contact['pubsub_token'] : null)?.toString() ?? '',
       contactId: contact is Map ? _int(contact['id']) : null,
       enabledFeatures: {
@@ -208,6 +221,18 @@ class ChatwootUpload {
   final String? path;
   final Uint8List? bytes;
   final String? mimeType;
+}
+
+/// The `inbox_id` in a widget token's (JWT) payload, or null when unreadable.
+int? inboxIdOf(String token) {
+  final parts = token.split('.');
+  if (parts.length != 3) return null;
+  try {
+    final payload = jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))));
+    return payload is Map ? _int(payload['inbox_id']) : null;
+  } catch (_) {
+    return null;
+  }
 }
 
 int? _int(Object? value) => value is num ? value.toInt() : int.tryParse('${value ?? ''}');

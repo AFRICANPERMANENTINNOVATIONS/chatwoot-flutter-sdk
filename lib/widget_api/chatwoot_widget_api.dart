@@ -186,7 +186,31 @@ class ChatwootWidgetApi {
     return ChatwootWidgetMessage.fromJson(_map(data));
   }
 
-  /// Replaces the current conversation's custom attributes.
+  /// Starts a new conversation with a first text message — what the website
+  /// widget does when the inbox refuses messages in a resolved conversation
+  /// (`allow_messages_after_resolved` off).
+  Future<ChatwootWidgetConversation?> startConversation({
+    required String content,
+    required String echoId,
+    Map<String, Object?>? customAttributes,
+  }) async {
+    final data = await _call(
+      () => _dio.post(
+        '/api/v1/widget/conversations',
+        queryParameters: _query,
+        options: _options,
+        data: {
+          'website_token': websiteToken,
+          'message': {'content': content, 'echo_id': echoId, 'timestamp': DateTime.now().toUtc().toIso8601String()},
+          if (customAttributes != null && customAttributes.isNotEmpty) 'custom_attributes': customAttributes,
+        },
+      ),
+    );
+    return ChatwootWidgetConversation.fromJson(data);
+  }
+
+  /// Replaces the current conversation's custom attributes — the whole hash:
+  /// Chatwoot does not merge, so attributes set before are gone.
   Future<void> setConversationAttributes(Map<String, Object?> attributes) => _call(
         () => _dio.post(
           '/api/v1/widget/conversations/set_custom_attributes',
