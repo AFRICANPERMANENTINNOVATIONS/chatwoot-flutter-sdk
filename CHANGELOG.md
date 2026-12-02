@@ -1,3 +1,7 @@
+## Unreleased (Shuttlers)
+
+* Native widget API client (`package:chatwoot_flutter_sdk/widget_api.dart`): `ChatwootWidgetApi` calls the website widget's own API (`/api/v1/widget/...`) and `ChatwootWidgetSocket` subscribes to its ActionCable `RoomChannel`, so an app can render its own Flutter chat on a **website inbox** — same routing, HMAC identity and history as the webview widget — with no webview.
+
 ## [0.1.0] - September 20, 2025
 
 ### 🎉 Major Release - Package Rename & Modernization
